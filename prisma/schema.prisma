@@ -37,6 +37,11 @@ model User {
   orders                 Oder[]
   paymentsPaid           payment[] @relation("paidBy")
   paymentsReviewed       payment[] @relation("reviewedBy")
+  placedAppointments     Appointment[] @relation("placedBy")
+  assignedAppointments   Appointment[] @relation("assignedTo")
+  doneAppointments       Appointment[] @relation("doneBy")
+  leaves                 Leave[] @relation("LeaveUser")
+  approvedLeaves         Leave[] @relation("LeaveApprover")
 
   @@index([email])
   @@index([phone])
@@ -322,6 +327,12 @@ model Appointment{
   status AppointmentStatus @default(PENDING)
   startTime DateTime
   endTime DateTime
+  totalAmount Decimal @db.Decimal(12, 2)
+  note String?
+  placedBy User @relation("placedBy", fields: [placedByUserId], references: [id], onDelete: Cascade)
+  assignedTo User @relation("assignedTo", fields: [assignedToUserId], references: [id], onDelete: Cascade)
+  doneBy User @relation("doneBy", fields: [doneByUserId], references: [id], onDelete: Cascade)
+  services AppointmentService[]
 
 
 
@@ -337,5 +348,44 @@ model AppointmentService{
   serviceName String
   varientName String?
   price Decimal @db.Decimal(12, 2)
+  name String
   estimatedDuration Int       // in minutes
-  }
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@index([appointmentId])
+}
+
+//cannot be deleted after date
+model Leave{
+    id String @id @default(uuid())
+    userId String
+    startDate DateTime
+    endDate DateTime
+    reason String?
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+    leaveStatus LeaveStatus @default(PENDING)
+    approverId String?
+    approver User? @relation("LeaveApprover", fields: [approverId], references: [id], onDelete: SetNull)
+
+    user User @relation("LeaveUser", fields: [userId], references: [id], onDelete: Cascade)
+
+    @@index([userId])
+}
+
+
+enum LeaveStatus {
+    PENDING
+    APPROVED
+    REJECTED
+    CANCELLED
+}
+
+model Holiday{
+    id String @id @default(uuid())
+    name String
+    date DateTime
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+}
