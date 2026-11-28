@@ -34,7 +34,10 @@ model User {
   privileges    String[]   @default([])
 
   emailVerificationTokens EmailVerificationToken[]
+  emailOtps               EmailOtp[]
   orders                 Oder[]
+  carts                  Cart[]
+  cartItems              CartItem[]
   paymentsPaid           payment[] @relation("paidBy")
   paymentsReviewed       payment[] @relation("reviewedBy")
   placedAppointments     Appointment[] @relation("placedBy")
@@ -52,6 +55,26 @@ model User {
 model EmailVerificationToken {
   id        String   @id @default(uuid())
   tokenHash String   @unique
+  userId    String
+
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+enum OtpType {
+  FOreget_Password
+  Two_Factor_Authenticatio
+  EmIL_verfiyed
+}
+model EmailOtp{
+  
+  id        String   @id @default(uuid())
+  otpHash   String   @unique
   userId    String
 
   expiresAt DateTime
@@ -388,4 +411,41 @@ model Holiday{
     date DateTime
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
+}
+
+model CartItem {
+  id        String   @id @default(uuid())
+  cartId    String
+  userId    String
+
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  productId String
+  productName      String
+  quantity  Int      @default(1)
+  price     Decimal  @db.Decimal(12, 2)
+  compareAtPrice Decimal? @db.Decimal(12, 2)
+
+
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  
+  @@index([productId])
+}
+model Cart{
+  id String @id @default(uuid())
+  cartNo   String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  diliveryStatus diliveryStatus @default(PENDING)
+  placedByUserId String
+
+  placedBy User @relation(fields: [placedByUserId], references: [id], onDelete: Cascade)
+  cartItems CartItem[]
+  
+  
+  totalAmount Decimal @db.Decimal(12, 2)
+  note String?
+  
+
 }
