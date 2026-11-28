@@ -222,7 +222,7 @@ model payment{
   paidAmount Decimal @db.Decimal(12, 2)
   paidByUserId String?
   reviewedByUserId String?
-  referenceNo String?
+  referenceNo String? @default(uuid())
   paymentMethod PaymentMethod @default(CREDIT_CARD)
   fee Decimal @db.Decimal(12, 2) @default(0)
   paidBy User? @relation("paidBy", fields: [paidByUserId], references: [id], onDelete: Cascade)
