@@ -295,12 +295,38 @@ enum AppointmentStatus {
   CANCELLED
   NO_SHOW
 }
-model Appointment{
+
+model AppointmentToalAdjustment{
   id String @id @default(uuid())
+  appointmentId String
+  adjustmentType AdjustmentType
+  amount Decimal @db.Decimal(12, 2)
+  note String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  discription String?
+  @@index([appointmentId])
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  
+}
+model Appointment{
+  id String @id @default("")
+  createdAt DateTime @default(now())
+  placedByUserId String @unique
   paymentId String? @unique
+  assignedToUserId String
+  doneByUserId String
+  date DateTime
+  duration Int       // in minutes
+  status AppointmentStatus @default(PENDING)
+  startTime DateTime
+  endTime DateTime
+
 
 
   Payment payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  totalAdjustments AppointmentToalAdjustment[]
 }
 
 model AppointmentService{
