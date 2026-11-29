@@ -15,18 +15,26 @@ import {
 
 import prisma from "@/lib/prisma";
 
-export const POST = async(request: NextRequest) =>{
+const BCRYPT_ROUNDS = 12;
+const ACCESS_TOKEN_MAX_AGE = 60 * 15; // 15 minutes
+const REFRESH_TOKEN_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
+
+// Compared against when the user doesn't exist, so response time is the same
+// whether or not the email is registered (prevents user enumeration by timing).
+let dummyHash: string | null = null;
+const getDummyHash = () => {
+  if (!dummyHash) dummyHash = bcrypt.hashSync("dummy-password", BCRYPT_ROUNDS);
+  return dummyHash;
+};
+
+export const POST = async (request: NextRequest) => {
   try {
-    let body:LoginInput;
+    let body: LoginInput;
 
     try {
       body = await request.json();
     } catch {
-      return errorResponse(
-        "Invalid request body",
-        null,
-        400,
-      );
+      return errorResponse("Invalid request body", null, 400);
     }
 
     const validation = loginSchema.safeParse(body);
@@ -41,38 +49,42 @@ export const POST = async(request: NextRequest) =>{
 
     const { email, password } = validation.data;
 
+    // Registration stores lowercase emails, so login must normalise the same way
+    const normalizedEmail = email.trim().toLowerCase();
+
     const user = await prisma.user.findUnique({
-      where: {
-        email,
+      where: { email: normalizedEmail },
+      select: {
+        id: true,
+        email: true,
+        password: true,
+        firstName: true,
+        lastName: true,
+        phone: true,
+        avatar: true,
+        role: true,
+        status: true,
+        emailVerified: true,
+        privileges: true,
       },
     });
 
-    if (!user) {
-      return errorResponse(
-        "Invalid email or password",
-        null,
-        401,
-      );
-    }
-
-    if (!user.password) {
-      return errorResponse(
-        "This account does not have a password. Please use the appropriate authentication method.",
-        null,
-        401,
-      );
-    }
-
+    // Always run one bcrypt compare, even for unknown users / passwordless accounts
     const passwordValid = await bcrypt.compare(
       password,
-      user.password,
+      user?.password ?? getDummyHash(),
     );
 
-    if (!passwordValid) {
+    if (!user || !user.password || !passwordValid) {
+      return errorResponse("Invalid email or password", null, 401);
+    }
+
+    // Only reveal account state after the correct password was supplied
+    if (!user.emailVerified) {
       return errorResponse(
-        "Invalid email or password",
+        "Please verify your email address before logging in",
         null,
-        401,
+        403,
       );
     }
 
@@ -96,58 +108,53 @@ export const POST = async(request: NextRequest) =>{
     const loginTime = new Date();
 
     await prisma.user.update({
-      where: {
-        id: user.id,
-      },
-      data: {
-        lastLogin: loginTime,
-      },
+      where: { id: user.id },
+      data: { lastLogin: loginTime },
+      select: { id: true },
     });
 
+    const isProduction = process.env.NODE_ENV === "production";
     const cookieStore = await cookies();
 
     cookieStore.set("accessToken", accessToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: isProduction,
       sameSite: "lax",
       path: "/",
-      maxAge: 60 * 15,
+      maxAge: ACCESS_TOKEN_MAX_AGE,
     });
 
     cookieStore.set("refreshToken", refreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: isProduction,
       sameSite: "lax",
       path: "/api/auth",
-      maxAge: 60 * 60 * 24 * 30,
+      maxAge: REFRESH_TOKEN_MAX_AGE,
     });
 
-    const userData = {
-      id: user.id,
-      email: user.email,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      phone: user.phone,
-      avatar: user.avatar,
-      role: user.role,
-      status: user.status,
-      emailVerified: user.emailVerified,
-      privileges: user.privileges,
-      lastLogin: loginTime,
-    };
-
+    // Never return the password hash
     return successResponse(
       "Login successful",
-      { data: userData },
+      {
+        user: {
+          id: user.id,
+          email: user.email,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          phone: user.phone,
+          avatar: user.avatar,
+          role: user.role,
+          status: user.status,
+          emailVerified: user.emailVerified,
+          privileges: user.privileges,
+          lastLogin: loginTime,
+        },
+      },
       200,
     );
   } catch (error) {
     console.error("LOGIN_ERROR:", error);
 
-    return errorResponse(
-      "Internal server error",
-      null,
-      500,
-    );
+    return errorResponse("Internal server error", null, 500);
   }
-}
+};

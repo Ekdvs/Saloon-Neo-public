@@ -1,5 +1,8 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
+// ═══════════════════════════════════════════════════════════════════
+//  SALON MANAGEMENT SYSTEM – Prisma schema (PostgreSQL)
+//  Modules: Auth · Products · Services · Orders · Appointments
+//           Reviews · Staff · Attendance · Leave · Accounting · Payroll
+// ═══════════════════════════════════════════════════════════════════
 
 generator client {
   provider = "prisma-client"
@@ -12,11 +15,13 @@ datasource db {
   provider = "postgresql"
 }
 
-// ───────────────────────── Users & Auth ─────────────────────────
+// ═══════════════════════ 1. USERS & AUTH ═══════════════════════
 
 enum UserRole {
   CUSTOMER
   STAFF
+  MANAGER
+  ACCOUNTANT
   SALON_OWNER
   ADMIN
 }
@@ -49,19 +54,53 @@ model User {
 
   privileges String[] @default([])
 
+  // auth
   emailVerificationTokens EmailVerificationToken[]
   emailOtps               EmailOtp[]
-  orders                  Order[]
-  carts                   Cart[]
-  paymentsPaid            Payment[]     @relation("paidBy")
-  paymentsReviewed        Payment[]     @relation("reviewedBy")
-  placedAppointments      Appointment[] @relation("placedBy")
-  assignedAppointments    Appointment[] @relation("assignedTo")
-  doneAppointments        Appointment[] @relation("doneBy")
-  leaves                  Leave[]       @relation("LeaveUser")
-  approvedLeaves          Leave[]       @relation("LeaveApprover")
 
-  // email & phone are already indexed by @unique
+  // shop
+  orders       Order[]
+  carts        Cart[]
+  paymentsPaid     Payment[] @relation("paidBy")
+  paymentsReviewed Payment[] @relation("reviewedBy")
+
+  // appointments
+  placedAppointments   Appointment[] @relation("placedBy")
+  assignedAppointments Appointment[] @relation("assignedTo")
+  doneAppointments     Appointment[] @relation("doneBy")
+
+  // leave
+  leaves         Leave[] @relation("LeaveUser")
+  approvedLeaves Leave[] @relation("LeaveApprover")
+
+  // staff / hr
+  staffProfile       StaffProfile?
+  verifiedBankAccounts StaffBankAccount[] @relation("bankAccountVerifier")
+  attendanceRecords  AttendanceRecord[] @relation("attendanceUser")
+  editedAttendance   AttendanceRecord[] @relation("attendanceEditor")
+
+  // reviews
+  reviewsWritten  Review[] @relation("reviewWriter")
+  reviewsReceived Review[] @relation("reviewedStaff")
+  reviewReplies   Review[] @relation("reviewReplier")
+
+  // payroll & staff money
+  payslips           Payslip[]          @relation("payslipStaff")
+  payrollSignatures  PayrollSignature[] @relation("payrollSigner")
+  staffPayments      StaffPayment[]     @relation("staffPaymentStaff")
+  staffPaymentsMade  StaffPayment[]     @relation("staffPaymentMadeBy")
+  advances           StaffAdvance[]     @relation("advanceStaff")
+  approvedAdvances   StaffAdvance[]     @relation("advanceApprover")
+  commissions        Commission[]       @relation("commissionStaff")
+
+  // accounting
+  journalEntriesCreated JournalEntry[]      @relation("journalCreator")
+  journalEntriesPosted  JournalEntry[]      @relation("journalPoster")
+  expensesCreated       Expense[]           @relation("expenseCreator")
+  bankLettersCreated    BankTransferLetter[] @relation("letterCreator")
+  bankLettersApproved   BankTransferLetter[] @relation("letterApprover")
+  auditLogs             AuditLog[]
+
   @@index([role])
   @@index([status])
 }
@@ -86,9 +125,8 @@ enum OtpType {
 }
 
 model EmailOtp {
-  id String @id @default(uuid())
-  // NOT unique: short OTPs hash to the same value for different users
-  otpHash   String
+  id        String   @id @default(uuid())
+  otpHash   String // not unique: short OTPs can collide across users
   type      OtpType
   userId    String
   expiresAt DateTime
@@ -100,7 +138,7 @@ model EmailOtp {
   @@index([expiresAt])
 }
 
-// ───────────────────────── Products & Media ─────────────────────────
+// ═══════════════════════ 2. PRODUCTS & MEDIA ═══════════════════════
 
 enum ProductStatus {
   ACTIVE
@@ -129,12 +167,17 @@ model Product {
   brand String?
   model String?
 
+  // denormalised review stats (update when reviews are approved/hidden)
+  ratingAverage Decimal @default(0) @db.Decimal(3, 2)
+  ratingCount   Int     @default(0)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   media      Media[]
   orderItems OrderItem[]
   cartItems  CartItem[]
+  reviews    Review[]
 
   @@index([name])
   @@index([status])
@@ -164,7 +207,7 @@ model Media {
   @@index([type])
 }
 
-// ───────────────────────── Cart ─────────────────────────
+// ═══════════════════════ 3. CART ═══════════════════════
 
 model Cart {
   id             String   @id @default(uuid())
@@ -198,7 +241,7 @@ model CartItem {
   @@index([productId])
 }
 
-// ───────────────────────── Orders & Payments ─────────────────────────
+// ═══════════════════════ 4. ORDERS & CUSTOMER PAYMENTS ═══════════════════════
 
 enum DeliveryStatus {
   PENDING
@@ -224,11 +267,11 @@ model Order {
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
-  // Restrict: don't silently wipe financial history when a user is deleted
   placedBy         User                   @relation(fields: [placedByUserId], references: [id], onDelete: Restrict)
   orderItems       OrderItem[]
   payments         Payment[]
   totalAdjustments OrderTotalAdjustment[]
+  reviews          Review[]
 
   @@index([placedByUserId])
   @@index([deliveryStatus])
@@ -281,9 +324,10 @@ enum PaymentMethod {
   CASH
 }
 
+// Money coming IN from customers (orders or appointments)
 model Payment {
   id               String        @id @default(uuid())
-  orderId          String? // null when the payment is for an appointment
+  orderId          String? // null when paying for an appointment
   paymentStatus    PaymentStatus @default(PENDING)
   paymentMethod    PaymentMethod @default(CREDIT_CARD)
   paidAmount       Decimal       @db.Decimal(12, 2)
@@ -294,9 +338,9 @@ model Payment {
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
 
-  paidBy     User?        @relation("paidBy", fields: [paidByUserId], references: [id], onDelete: SetNull)
-  reviewedBy User?        @relation("reviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
-  order      Order?       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  paidBy      User?        @relation("paidBy", fields: [paidByUserId], references: [id], onDelete: SetNull)
+  reviewedBy  User?        @relation("reviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  order       Order?       @relation(fields: [orderId], references: [id], onDelete: Restrict)
   appointment Appointment?
 
   @@index([orderId])
@@ -304,7 +348,7 @@ model Payment {
   @@index([paymentStatus])
 }
 
-// ───────────────────────── Services ─────────────────────────
+// ═══════════════════════ 5. SERVICES ═══════════════════════
 
 enum ServiceCategory {
   HAIR
@@ -332,12 +376,17 @@ model Service {
   category                  ServiceCategory
   status                    ServiceStatus   @default(ACTIVE)
   priorConsultationRequired Boolean         @default(false)
-  createdAt                 DateTime        @default(now())
-  updatedAt                 DateTime        @updatedAt
+
+  ratingAverage Decimal @default(0) @db.Decimal(3, 2)
+  ratingCount   Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   variants            Variant[]
   media               Media[]
   appointmentServices AppointmentService[]
+  reviews             Review[]
 
   @@index([name])
   @@index([category])
@@ -363,7 +412,7 @@ model Variant {
   @@index([name])
 }
 
-// ───────────────────────── Appointments ─────────────────────────
+// ═══════════════════════ 6. APPOINTMENTS ═══════════════════════
 
 enum AppointmentStatus {
   PENDING
@@ -375,9 +424,9 @@ enum AppointmentStatus {
 
 model Appointment {
   id               String            @id @default(uuid())
-  placedByUserId   String // customer (a customer can have many appointments)
-  assignedToUserId String // staff member assigned
-  doneByUserId     String? // staff who actually did it (known after completion)
+  placedByUserId   String // customer
+  assignedToUserId String // staff assigned
+  doneByUserId     String? // staff who actually did it
   paymentId        String?           @unique
   date             DateTime
   startTime        DateTime
@@ -395,6 +444,8 @@ model Appointment {
   payment          Payment?                     @relation(fields: [paymentId], references: [id], onDelete: SetNull)
   services         AppointmentService[]
   totalAdjustments AppointmentTotalAdjustment[]
+  commissions      Commission[]
+  reviews          Review[]
 
   @@index([placedByUserId])
   @@index([assignedToUserId])
@@ -409,7 +460,7 @@ model AppointmentService {
   appointmentId String
   serviceId     String?
   variantId     String?
-  // snapshots, so history survives later edits to the catalogue
+  // snapshots so history survives catalogue edits
   serviceName       String
   variantName       String?
   price             Decimal @db.Decimal(12, 2)
@@ -439,7 +490,219 @@ model AppointmentTotalAdjustment {
   @@index([appointmentId])
 }
 
-// ───────────────────────── Leave & Holidays ─────────────────────────
+// ═══════════════════════ 7. REVIEWS (platform / service / product / staff) ═══════════════════════
+
+enum ReviewTarget {
+  PLATFORM // the salon / website itself
+  SERVICE
+  PRODUCT
+  STAFF
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  HIDDEN
+}
+
+// Enforce rating 1..5 in app code (or add a CHECK constraint in a migration).
+// Enforce "target FK matches targetType" in app code.
+model Review {
+  id         String       @id @default(uuid())
+  targetType ReviewTarget
+  rating     Int
+  title      String?
+  comment    String?
+  status     ReviewStatus @default(PENDING)
+  isVerified Boolean      @default(false) // true when tied to a real order/appointment
+
+  reviewerId    String
+  serviceId     String?
+  productId     String?
+  staffId       String? // the staff member being reviewed (User)
+  appointmentId String?
+  orderId       String?
+
+  replyText   String?
+  repliedById String?
+  repliedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  reviewer    User         @relation("reviewWriter", fields: [reviewerId], references: [id], onDelete: Cascade)
+  staff       User?        @relation("reviewedStaff", fields: [staffId], references: [id], onDelete: Cascade)
+  repliedBy   User?        @relation("reviewReplier", fields: [repliedById], references: [id], onDelete: SetNull)
+  service     Service?     @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  product     Product?     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  order       Order?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@unique([reviewerId, productId]) // one review per customer per product
+  @@index([targetType, status])
+  @@index([serviceId, status])
+  @@index([productId, status])
+  @@index([staffId, status])
+  @@index([reviewerId])
+}
+
+// ═══════════════════════ 8. STAFF PROFILE & BANK ACCOUNTS ═══════════════════════
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERN
+}
+
+enum SalaryType {
+  MONTHLY
+  DAILY
+  HOURLY
+}
+
+model WorkShift {
+  id           String   @id @default(uuid())
+  name         String
+  startTime    String // "09:00"
+  endTime      String // "18:00"
+  breakMinutes Int      @default(60)
+  graceMinutes Int      @default(10) // lateness allowed before "LATE"
+  workDays     Int[]    @default([1, 2, 3, 4, 5, 6]) // 0=Sun … 6=Sat
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  staff StaffProfile[]
+}
+
+model StaffProfile {
+  id             String         @id @default(uuid())
+  userId         String         @unique
+  employeeNo     String         @unique
+  designation    String
+  department     String?
+  employmentType EmploymentType @default(FULL_TIME)
+  joinDate       DateTime       @db.Date
+  resignDate     DateTime?      @db.Date
+
+  nic    String? @unique
+  epfNo  String?
+  etfNo  String?
+
+  // pay settings
+  salaryType     SalaryType @default(MONTHLY)
+  basicSalary    Decimal    @default(0) @db.Decimal(12, 2)
+  hourlyRate     Decimal?   @db.Decimal(12, 2)
+  overtimeRate   Decimal?   @db.Decimal(12, 2) // per hour
+  commissionRate Decimal    @default(0) @db.Decimal(5, 2) // % of service price
+  fixedAllowance Decimal    @default(0) @db.Decimal(12, 2)
+
+  shiftId String?
+
+  // public profile
+  bio         String?
+  specialties String[] @default([])
+  isBookable  Boolean  @default(true) // can customers book this person?
+
+  ratingAverage Decimal @default(0) @db.Decimal(3, 2)
+  ratingCount   Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shift        WorkShift?         @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  bankAccounts StaffBankAccount[]
+
+  @@index([shiftId])
+  @@index([isBookable])
+}
+
+// NOTE: encrypt accountNumber at application level (or use pgcrypto).
+model StaffBankAccount {
+  id             String    @id @default(uuid())
+  staffProfileId String
+  bankName       String
+  bankCode       String?
+  branchName     String
+  branchCode     String?
+  accountName    String
+  accountNumber  String
+  swiftCode      String?
+  isPrimary      Boolean   @default(true)
+  isVerified     Boolean   @default(false)
+  verifiedById   String?
+  verifiedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  staffProfile StaffProfile @relation(fields: [staffProfileId], references: [id], onDelete: Cascade)
+  verifiedBy   User?        @relation("bankAccountVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+
+  @@unique([bankName, accountNumber])
+  @@index([staffProfileId])
+}
+
+// ═══════════════════════ 9. ATTENDANCE & LEAVE ═══════════════════════
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  HALF_DAY
+  ABSENT
+  ON_LEAVE
+  HOLIDAY
+  DAY_OFF
+}
+
+enum AttendanceSource {
+  MANUAL
+  QR
+  BIOMETRIC
+  APP
+}
+
+model AttendanceRecord {
+  id     String   @id @default(uuid())
+  userId String
+  date   DateTime @db.Date
+
+  checkIn  DateTime?
+  checkOut DateTime?
+
+  status AttendanceStatus @default(PRESENT)
+  source AttendanceSource @default(MANUAL)
+
+  workedMinutes     Int @default(0)
+  lateMinutes       Int @default(0)
+  earlyLeaveMinutes Int @default(0)
+  overtimeMinutes   Int @default(0)
+
+  leaveId    String?
+  note       String?
+  editedById String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User   @relation("attendanceUser", fields: [userId], references: [id], onDelete: Cascade)
+  editedBy User?  @relation("attendanceEditor", fields: [editedById], references: [id], onDelete: SetNull)
+  leave    Leave? @relation(fields: [leaveId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, date]) // one record per person per day
+  @@index([date])
+  @@index([status])
+}
+
+enum LeaveType {
+  ANNUAL
+  CASUAL
+  SICK
+  UNPAID
+  MATERNITY
+  OTHER
+}
 
 enum LeaveStatus {
   PENDING
@@ -448,10 +711,11 @@ enum LeaveStatus {
   CANCELLED
 }
 
-// cannot be deleted after date (enforce in application logic)
+// cannot be deleted after start date (enforce in application logic)
 model Leave {
   id          String      @id @default(uuid())
   userId      String
+  leaveType   LeaveType   @default(ANNUAL)
   startDate   DateTime
   endDate     DateTime
   reason      String?
@@ -462,6 +726,8 @@ model Leave {
 
   user     User  @relation("LeaveUser", fields: [userId], references: [id], onDelete: Cascade)
   approver User? @relation("LeaveApprover", fields: [approverId], references: [id], onDelete: SetNull)
+
+  attendanceRecords AttendanceRecord[]
 
   @@index([userId])
   @@index([approverId])
@@ -476,4 +742,543 @@ model Holiday {
   updatedAt DateTime @updatedAt
 
   @@index([date])
+}
+
+// ═══════════════════════ 10. ACCOUNTING (double-entry) ═══════════════════════
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+// Chart of accounts, e.g. 1000 Cash, 1100 Bank, 4000 Service Income,
+// 4100 Product Sales, 5000 Salaries, 5100 EPF/ETF, 2100 Salary Payable …
+model Account {
+  id          String      @id @default(uuid())
+  code        String      @unique
+  name        String
+  type        AccountType
+  description String?
+  parentId    String?
+  isActive    Boolean     @default(true)
+  isSystem    Boolean     @default(false) // protect built-in accounts from deletion
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  parent   Account?  @relation("AccountTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children Account[] @relation("AccountTree")
+
+  journalLines        JournalLine[]
+  companyBankAccounts CompanyBankAccount[]
+  expenses            Expense[]
+
+  @@index([type])
+  @@index([parentId])
+}
+
+enum JournalStatus {
+  DRAFT
+  POSTED
+  VOIDED
+}
+
+enum JournalSource {
+  ORDER_PAYMENT
+  APPOINTMENT_PAYMENT
+  REFUND
+  EXPENSE
+  PAYROLL
+  STAFF_PAYMENT
+  MANUAL
+  ADJUSTMENT
+}
+
+// Enforce SUM(debit) = SUM(credit) per entry before POSTING (app code or trigger).
+model JournalEntry {
+  id          String        @id @default(uuid())
+  entryNo     String        @unique
+  date        DateTime      @db.Date
+  description String
+  status      JournalStatus @default(DRAFT)
+
+  sourceType JournalSource @default(MANUAL)
+  sourceId   String? // id of the order / payment / payslip / expense …
+
+  createdById String
+  postedById  String?
+  postedAt    DateTime?
+  voidedAt    DateTime?
+  voidReason  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  createdBy User  @relation("journalCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  postedBy  User? @relation("journalPoster", fields: [postedById], references: [id], onDelete: SetNull)
+
+  lines         JournalLine[]
+  expense       Expense?
+  staffPayment  StaffPayment?
+
+  @@index([date])
+  @@index([status])
+  @@index([sourceType, sourceId])
+}
+
+model JournalLine {
+  id          String  @id @default(uuid())
+  entryId     String
+  accountId   String
+  debit       Decimal @default(0) @db.Decimal(14, 2)
+  credit      Decimal @default(0) @db.Decimal(14, 2)
+  description String?
+
+  entry   JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  account Account      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([entryId])
+  @@index([accountId])
+}
+
+// The salon's own bank accounts (source of salary transfers)
+model CompanyBankAccount {
+  id                String   @id @default(uuid())
+  bankName          String
+  branchName        String?
+  accountName       String
+  accountNumber     String   @unique
+  swiftCode         String?
+  currency          String   @default("LKR")
+  isPayrollDefault  Boolean  @default(false)
+  isActive          Boolean  @default(true)
+  ledgerAccountId   String? // link to Account (type ASSET)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  ledgerAccount Account?             @relation(fields: [ledgerAccountId], references: [id], onDelete: SetNull)
+  letters       BankTransferLetter[]
+}
+
+enum ExpenseCategory {
+  RENT
+  UTILITIES
+  SUPPLIES
+  INVENTORY_PURCHASE
+  MARKETING
+  MAINTENANCE
+  TAX
+  INSURANCE
+  OTHER
+}
+
+model Expense {
+  id            String          @id @default(uuid())
+  expenseNo     String          @unique
+  date          DateTime        @db.Date
+  category      ExpenseCategory
+  description   String
+  amount        Decimal         @db.Decimal(14, 2)
+  paymentMethod PaymentMethod   @default(CASH)
+  vendor        String?
+  referenceNo   String?
+  receiptUrl    String?
+  accountId     String? // expense ledger account
+  createdById   String
+  journalEntryId String?        @unique
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  createdBy    User          @relation("expenseCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  account      Account?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  journalEntry JournalEntry? @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
+
+  @@index([date])
+  @@index([category])
+}
+
+// ═══════════════════════ 11. STAFF MONEY (all handled in Accounts) ═══════════════════════
+
+enum StaffPaymentType {
+  SALARY
+  ADVANCE
+  BONUS
+  COMMISSION
+  REIMBURSEMENT
+  OTHER
+}
+
+// Every rupee paid OUT to a staff member is a row here.
+model StaffPayment {
+  id            String           @id @default(uuid())
+  paymentNo     String           @unique
+  staffId       String
+  type          StaffPaymentType
+  amount        Decimal          @db.Decimal(14, 2)
+  method        PaymentMethod    @default(BANK_TRANSFER)
+  status        PaymentStatus    @default(PENDING)
+  paymentDate   DateTime         @db.Date
+  referenceNo   String? // bank reference
+  note          String?
+
+  payslipId      String?
+  letterItemId   String?  @unique
+  journalEntryId String?  @unique
+  paidById       String? // accountant who executed / recorded it
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  staff        User                    @relation("staffPaymentStaff", fields: [staffId], references: [id], onDelete: Restrict)
+  paidBy       User?                   @relation("staffPaymentMadeBy", fields: [paidById], references: [id], onDelete: SetNull)
+  payslip      Payslip?                @relation(fields: [payslipId], references: [id], onDelete: SetNull)
+  letterItem   BankTransferLetterItem? @relation(fields: [letterItemId], references: [id], onDelete: SetNull)
+  journalEntry JournalEntry?           @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
+  advance      StaffAdvance?
+
+  @@index([staffId, paymentDate])
+  @@index([type])
+  @@index([status])
+  @@index([payslipId])
+}
+
+enum AdvanceStatus {
+  PENDING
+  APPROVED
+  DISBURSED
+  SETTLED
+  REJECTED
+}
+
+model StaffAdvance {
+  id               String        @id @default(uuid())
+  staffId          String
+  amount           Decimal       @db.Decimal(12, 2)
+  monthlyRecovery  Decimal       @db.Decimal(12, 2) // deducted from each payslip
+  recoveredAmount  Decimal       @default(0) @db.Decimal(12, 2)
+  reason           String?
+  status           AdvanceStatus @default(PENDING)
+  approvedById     String?
+  staffPaymentId   String?       @unique // the disbursement
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  staff        User          @relation("advanceStaff", fields: [staffId], references: [id], onDelete: Restrict)
+  approvedBy   User?         @relation("advanceApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  staffPayment StaffPayment? @relation(fields: [staffPaymentId], references: [id], onDelete: SetNull)
+  recoveries   AdvanceRecovery[]
+
+  @@index([staffId, status])
+}
+
+model AdvanceRecovery {
+  id        String   @id @default(uuid())
+  advanceId String
+  payslipId String
+  amount    Decimal  @db.Decimal(12, 2)
+  createdAt DateTime @default(now())
+
+  advance StaffAdvance @relation(fields: [advanceId], references: [id], onDelete: Cascade)
+  payslip Payslip      @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+
+  @@unique([advanceId, payslipId])
+  @@index([payslipId])
+}
+
+enum CommissionStatus {
+  PENDING // earned, not yet in a payslip
+  INCLUDED // added to a payslip
+  PAID
+  CANCELLED
+}
+
+model Commission {
+  id            String           @id @default(uuid())
+  staffId       String
+  appointmentId String
+  baseAmount    Decimal          @db.Decimal(12, 2)
+  rate          Decimal          @db.Decimal(5, 2)
+  amount        Decimal          @db.Decimal(12, 2)
+  status        CommissionStatus @default(PENDING)
+  payslipId     String?
+  createdAt     DateTime         @default(now())
+
+  staff       User        @relation("commissionStaff", fields: [staffId], references: [id], onDelete: Restrict)
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  payslip     Payslip?    @relation(fields: [payslipId], references: [id], onDelete: SetNull)
+
+  @@unique([staffId, appointmentId])
+  @@index([staffId, status])
+  @@index([payslipId])
+}
+
+// ═══════════════════════ 12. MONTHLY PAYROLL WORKFLOW ═══════════════════════
+//
+//  DRAFT            accountant generates payslips from attendance + leave + commission
+//  STAFF_REVIEW     each member checks details and signs (or disputes)
+//  MANAGER_REVIEW   manager checks and signs at month end
+//  APPROVED         owner / manager approval → bank letter generated
+//  BANK_LETTER_SENT letter sent to the bank
+//  PAID             bank confirmed transfers → StaffPayment + JournalEntry created
+//  CLOSED           period locked
+
+enum PayrollStatus {
+  DRAFT
+  STAFF_REVIEW
+  MANAGER_REVIEW
+  APPROVED
+  BANK_LETTER_SENT
+  PAID
+  CLOSED
+}
+
+model PayrollPeriod {
+  id        String        @id @default(uuid())
+  year      Int
+  month     Int // 1..12
+  startDate DateTime      @db.Date
+  endDate   DateTime      @db.Date
+  status    PayrollStatus @default(DRAFT)
+
+  totalGross      Decimal @default(0) @db.Decimal(14, 2)
+  totalDeductions Decimal @default(0) @db.Decimal(14, 2)
+  totalNet        Decimal @default(0) @db.Decimal(14, 2)
+
+  generatedAt DateTime?
+  closedAt    DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  payslips   Payslip[]
+  signatures PayrollSignature[]
+  letters    BankTransferLetter[]
+
+  @@unique([year, month])
+  @@index([status])
+}
+
+enum PayslipStatus {
+  DRAFT
+  PENDING_STAFF_SIGN
+  STAFF_SIGNED
+  DISPUTED
+  MANAGER_SIGNED
+  APPROVED
+  SENT_TO_BANK
+  PAID
+  FAILED
+}
+
+model Payslip {
+  id        String @id @default(uuid())
+  payslipNo String @unique
+  periodId  String
+  staffId   String
+
+  // attendance summary (snapshot)
+  workingDays     Int     @default(0)
+  presentDays     Decimal @default(0) @db.Decimal(5, 1)
+  absentDays      Decimal @default(0) @db.Decimal(5, 1)
+  leaveDays       Decimal @default(0) @db.Decimal(5, 1)
+  noPayDays       Decimal @default(0) @db.Decimal(5, 1)
+  lateMinutes     Int     @default(0)
+  overtimeMinutes Int     @default(0)
+
+  // money (snapshot)
+  basicSalary    Decimal @default(0) @db.Decimal(12, 2)
+  overtimePay    Decimal @default(0) @db.Decimal(12, 2)
+  commissionTotal Decimal @default(0) @db.Decimal(12, 2)
+  allowanceTotal Decimal @default(0) @db.Decimal(12, 2)
+  bonusTotal     Decimal @default(0) @db.Decimal(12, 2)
+  grossPay       Decimal @default(0) @db.Decimal(12, 2)
+  deductionTotal Decimal @default(0) @db.Decimal(12, 2)
+  netPay         Decimal @default(0) @db.Decimal(12, 2)
+
+  status      PayslipStatus @default(DRAFT)
+  disputeNote String?
+
+  // bank details snapshot at time of generation
+  bankName      String?
+  branchName    String?
+  accountName   String?
+  accountNumber String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  period          PayrollPeriod          @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  staff           User                   @relation("payslipStaff", fields: [staffId], references: [id], onDelete: Restrict)
+  lines           PayslipLine[]
+  signatures      PayrollSignature[]
+  commissions     Commission[]
+  advanceRecoveries AdvanceRecovery[]
+  staffPayments   StaffPayment[]
+  letterItem      BankTransferLetterItem?
+
+  @@unique([periodId, staffId])
+  @@index([staffId])
+  @@index([status])
+}
+
+enum PayslipLineType {
+  EARNING
+  DEDUCTION
+  EMPLOYER_CONTRIBUTION // shown on slip, NOT subtracted from net pay
+}
+
+enum PayslipLineKind {
+  BASIC
+  OVERTIME
+  COMMISSION
+  ALLOWANCE
+  BONUS
+  EPF_EMPLOYEE
+  EPF_EMPLOYER
+  ETF_EMPLOYER
+  TAX
+  ADVANCE_RECOVERY
+  LATE_DEDUCTION
+  NO_PAY
+  OTHER
+}
+
+model PayslipLine {
+  id          String          @id @default(uuid())
+  payslipId   String
+  type        PayslipLineType
+  kind        PayslipLineKind
+  description String
+  amount      Decimal         @db.Decimal(12, 2)
+  sortOrder   Int             @default(0)
+
+  payslip Payslip @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+
+  @@index([payslipId])
+}
+
+enum SignType {
+  STAFF_ACKNOWLEDGEMENT // member confirms their payslip details
+  ACCOUNTANT_PREPARED
+  MANAGER_APPROVAL // month-end manager sign-off
+  OWNER_APPROVAL
+}
+
+model PayrollSignature {
+  id            String   @id @default(uuid())
+  periodId      String
+  payslipId     String? // set for staff acknowledgement, null for period-level
+  signerId      String
+  signType      SignType
+  signatureData String? // drawn signature (base64) or typed name / e-sign token
+  comment       String?
+  ipAddress     String?
+  userAgent     String?
+  signedAt      DateTime @default(now())
+
+  period  PayrollPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  payslip Payslip?      @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+  signer  User          @relation("payrollSigner", fields: [signerId], references: [id], onDelete: Restrict)
+
+  @@unique([periodId, payslipId, signType, signerId])
+  @@index([periodId, signType])
+  @@index([payslipId])
+  @@index([signerId])
+}
+
+// ═══════════════════════ 13. BANK TRANSFER LETTER ═══════════════════════
+
+enum LetterStatus {
+  DRAFT
+  APPROVED
+  SENT_TO_BANK
+  PROCESSING
+  COMPLETED
+  PARTIALLY_COMPLETED
+  REJECTED
+  CANCELLED
+}
+
+// The approval letter sent to the bank instructing salary transfers.
+model BankTransferLetter {
+  id            String       @id @default(uuid())
+  letterNo      String       @unique
+  periodId      String
+  fromAccountId String // company bank account the money leaves
+  letterDate    DateTime     @db.Date
+  totalAmount   Decimal      @db.Decimal(14, 2)
+  itemCount     Int          @default(0)
+  status        LetterStatus @default(DRAFT)
+
+  letterUrl       String? // generated PDF
+  bankReferenceNo String?
+  remarks         String?
+
+  createdById String
+  approvedById String?
+  approvedAt  DateTime?
+  sentAt      DateTime?
+  completedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  period      PayrollPeriod      @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  fromAccount CompanyBankAccount @relation(fields: [fromAccountId], references: [id], onDelete: Restrict)
+  createdBy   User               @relation("letterCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy  User?              @relation("letterApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  items       BankTransferLetterItem[]
+
+  @@index([periodId])
+  @@index([status])
+}
+
+enum TransferItemStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+model BankTransferLetterItem {
+  id              String             @id @default(uuid())
+  letterId        String
+  payslipId       String             @unique
+  // beneficiary snapshot
+  beneficiaryName String
+  bankName        String
+  branchName      String?
+  accountNumber   String
+  amount          Decimal            @db.Decimal(12, 2)
+  status          TransferItemStatus @default(PENDING)
+  bankReference   String?
+  failureReason   String?
+  processedAt     DateTime?
+
+  letter       BankTransferLetter @relation(fields: [letterId], references: [id], onDelete: Cascade)
+  payslip      Payslip            @relation(fields: [payslipId], references: [id], onDelete: Restrict)
+  staffPayment StaffPayment?
+
+  @@index([letterId])
+  @@index([status])
+}
+
+// ═══════════════════════ 14. AUDIT ═══════════════════════
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  action    String // e.g. "PAYROLL_SIGNED", "LETTER_SENT"
+  entity    String // e.g. "Payslip"
+  entityId  String?
+  before    Json?
+  after     Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([userId])
+  @@index([createdAt])
 }
