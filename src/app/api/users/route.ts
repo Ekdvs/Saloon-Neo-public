@@ -12,7 +12,7 @@ export const GET = async (request: NextRequest) => {
     ]);
 
     if (!authorized) {
-      return response;
+      return response ?? errorResponse("Forbidden", null, 403);
     }
 
     //get pagination parameters from query string

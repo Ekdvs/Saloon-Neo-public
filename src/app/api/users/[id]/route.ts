@@ -41,7 +41,7 @@ export const GET = async (
     const auth = await requireAuth(request);
 
     if (!auth.user) {
-      return auth.response;
+      return auth.response ?? errorResponse("Unauthorized", null, 401);
     }
 
     const currentUser = auth.user;
@@ -55,7 +55,7 @@ export const GET = async (
       );
 
       if (!authorization.authorized) {
-        return authorization.response;
+        return authorization.response ?? errorResponse("Forbidden", null, 403);
       }
     }
 
@@ -131,7 +131,7 @@ export const PATCH = async (
     const auth = await requireAuth(request);
 
     if (!auth.user) {
-      return auth.response;
+      return auth.response ?? errorResponse("Unauthorized", null, 401);
     }
 
     const currentUser = auth.user;
@@ -216,7 +216,7 @@ export const PATCH = async (
       );
 
       if (!authorization.authorized) {
-        return authorization.response;
+        return authorization.response ?? errorResponse("Forbidden", null, 403);
       }
     }
 
@@ -227,7 +227,7 @@ export const PATCH = async (
       );
 
       if (!authorization.authorized) {
-        return authorization.response;
+        return authorization.response ?? errorResponse("Forbidden", null, 403);
       }
     }
 
@@ -238,7 +238,7 @@ export const PATCH = async (
       );
 
       if (!authorization.authorized) {
-        return authorization.response;
+        return authorization.response ?? errorResponse("Forbidden", null, 403);
       }
     }
 
@@ -257,7 +257,7 @@ export const PATCH = async (
       );
 
       if (!authorization.authorized) {
-        return authorization.response;
+        return authorization.response ?? errorResponse("Forbidden", null, 403);
       }
     }
 

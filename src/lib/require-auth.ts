@@ -26,7 +26,7 @@ export const requireAuth = async (
         case "AUTHENTICATION_REQUIRED":
             return {
                 user: null,
-                response: await errorResponse(
+                response: errorResponse(
                     "Authentication required.",
                     null,
                     401,
@@ -36,7 +36,7 @@ export const requireAuth = async (
         case "TOKEN_EXPIRED":
             return {
                 user: null,
-                response: await errorResponse(
+                response: errorResponse(
                     "Access token expired. Please refresh your token.",
                     null,
                     401,
@@ -46,7 +46,7 @@ export const requireAuth = async (
         case "INVALID_ACCESS_TOKEN":
             return {
                 user: null,
-                response: await errorResponse(
+                response: errorResponse(
                     "Unauthorized. Invalid access token.",
                     null,
                     401,
@@ -56,7 +56,7 @@ export const requireAuth = async (
         case "INVALID_TOKEN_PAYLOAD":
             return {
                 user: null,
-                response: await errorResponse(
+                response: errorResponse(
                     "Unauthorized. Invalid token payload.",
                     null,
                     401,
@@ -66,7 +66,7 @@ export const requireAuth = async (
         case "USER_NOT_FOUND":
             return {
                 user: null,
-                response: await errorResponse(
+                response: errorResponse(
                     "Unauthorized. User not found.",
                     null,
                     401,
@@ -76,7 +76,7 @@ export const requireAuth = async (
         case "ACCOUNT_NOT_ACTIVE":
             return {
                 user: null,
-                response: await errorResponse(
+                response: errorResponse(
                     `Your account is ${
                         auth.status?.toLowerCase() ?? "inactive"
                     }.`,
@@ -89,7 +89,7 @@ export const requireAuth = async (
         default:
             return {
                 user: null,
-                response: await errorResponse(
+                response: errorResponse(
                     "Authentication failed.",
                     null,
                     401,
@@ -138,7 +138,7 @@ export const isPrivileged = async (
     if (!authorized) {
         return {
             authorized: false,
-            response: await errorResponse(
+            response: errorResponse(
                 "Forbidden. You do not have permission to perform this action.",
                 null,
                 403,

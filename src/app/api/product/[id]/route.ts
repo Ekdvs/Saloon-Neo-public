@@ -136,7 +136,7 @@ export const DELETE = async (request: NextRequest, { params }: RouteContext) => 
         const { authorized, response } = await isPrivileged(request, ['product:delete']);
 
         if (!authorized) {
-            return response;
+            return response ?? errorResponse("Forbidden", null, 403);
         }
 
         const { id } = await params;
@@ -231,7 +231,7 @@ export const PUT = async (request: NextRequest, { params }: RouteContext) => {
 
     try {
         const { authorized, response } = await isPrivileged(request, ["product:update"]);
-        if (!authorized) return response;
+        if (!authorized) return response ?? errorResponse("Forbidden", null, 403);
 
         const { id } = await params;
 

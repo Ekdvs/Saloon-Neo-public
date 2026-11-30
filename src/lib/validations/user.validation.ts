@@ -12,6 +12,8 @@ export type UserIdInput = z.infer<typeof userIdSchema>;
 export const userRoleSchema = z.enum([
   "CUSTOMER",
   "STAFF",
+  "MANAGER",
+  "ACCOUNTANT",
   "SALON_OWNER",
   "ADMIN",
 ]);

@@ -100,9 +100,51 @@ model User {
   bankLettersCreated    BankTransferLetter[] @relation("letterCreator")
   bankLettersApproved   BankTransferLetter[] @relation("letterApprover")
   auditLogs             AuditLog[]
+  refreshTokens RefreshToken[]
 
   @@index([role])
   @@index([status])
+}
+
+model RefreshToken {            // hashed refresh tokens (rotation + reuse detection)
+  id String @id @default(uuid())
+  userId String
+  tokenHash String @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// Idempotency for webhooks (PayHere may call notify_url several times)
+model WebhookEvent {
+  id String @id @default(uuid())
+  provider String
+  eventId String
+  payload Json
+  processedAt DateTime?
+  createdAt DateTime @default(now())
+  @@unique([provider, eventId])
+}
+
+// Every email we try to send (never store tokens/links in here)
+model EmailLog {
+  id String @id @default(uuid())
+  to String
+  template String
+  subject String
+  status String            // SENT | FAILED
+  providerId String?       // Resend email id
+  error String?
+  userId String?
+  createdAt DateTime @default(now())
+  @@index([to])
+  @@index([template])
+  @@index([createdAt])
 }
 
 model EmailVerificationToken {
@@ -322,6 +364,7 @@ enum PaymentMethod {
   BANK_TRANSFER
   CASH_ON_DELIVERY
   CASH
+  PAYHERE
 }
 
 // Money coming IN from customers (orders or appointments)
@@ -335,6 +378,11 @@ model Payment {
   paidByUserId     String?
   reviewedByUserId String?
   referenceNo      String?       @default(uuid())
+  gateway          String?
+  gatewayPaymentId String?
+  gatewayStatusCode Int?
+  gatewayMethod    String?
+  gatewayPayload   Json?
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
 
@@ -346,6 +394,7 @@ model Payment {
   @@index([orderId])
   @@index([paidByUserId])
   @@index([paymentStatus])
+  @@unique([gateway, gatewayPaymentId])
 }
 
 // ═══════════════════════ 5. SERVICES ═══════════════════════

@@ -1,57 +1,24 @@
-
 import { NextRequest, NextResponse } from "next/server";
 
-const allowedOrigins = [
-  "http://localhost:3001",
-];
-
 export function proxy(request: NextRequest) {
-  const origin = request.headers.get("origin");
-
-  // Allow requests without Origin (Postman)
-  // Validate browser origins when Origin exists
-  if (origin && !allowedOrigins.includes(origin)) {
-    return new NextResponse("Forbidden", {
-      status: 403,
-    });
-  }
-
-  // Handle OPTIONS preflight
-  if (request.method === "OPTIONS") {
-    return new NextResponse(null, {
-      status: 204,
-      headers: {
-        ...(origin
-          ? { "Access-Control-Allow-Origin": origin }
-          : {}),
-        "Access-Control-Allow-Credentials": "true",
-        "Access-Control-Allow-Methods":
-          "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-        "Access-Control-Allow-Headers":
-          "Content-Type, Authorization",
-        "Access-Control-Max-Age": "86400",
-        "Vary": "Origin",
-      },
-    });
-  }
-
   const response = NextResponse.next();
 
-  if (origin) {
-    response.headers.set(
-      "Access-Control-Allow-Origin",
-      origin
-    );
-    response.headers.set(
-      "Access-Control-Allow-Credentials",
-      "true"
-    );
-    response.headers.set("Vary", "Origin");
+  // Security headers
+  response.headers.set("X-Content-Type-Options", "nosniff");
+  response.headers.set("X-Frame-Options", "DENY");
+  response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  response.headers.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
+
+  // CSRF origin check for state-changing requests
+  const origin = request.headers.get("origin");
+  const host = request.headers.get("host");
+  const isApiRoute = request.nextUrl.pathname.startsWith("/api/");
+  const isExempt = request.nextUrl.pathname.startsWith("/api/payments/payhere/notify") || request.nextUrl.pathname.startsWith("/api/cron/");
+
+  if (isApiRoute && !isExempt && origin && host && new URL(origin).host !== host) {
+    return new NextResponse("Forbidden", { status: 403 });
   }
 
   return response;
 }
-
-export const config = {
-  matcher: "/api/:path*",
-};

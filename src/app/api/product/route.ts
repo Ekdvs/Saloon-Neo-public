@@ -44,7 +44,7 @@ export const POST = async (request: NextRequest) => {
     const { authorized, response } = await isPrivileged(request, [
       "product:create",
     ]);
-    if (!authorized) return response;
+    if (!authorized) return response ?? errorResponse("Forbidden", null, 403);
 
     let body: unknown;
     try {
@@ -156,7 +156,7 @@ export const GET = async (request: NextRequest) => {
         const { authorized, response } = await isPrivileged(request, ['product:read']);
 
         if (!authorized) {
-            return response;
+            return response ?? errorResponse("Forbidden", null, 403);
         }
 
         //add pagination and filtering logic here if needed in the future

@@ -12,11 +12,13 @@ const prisma = new PrismaClient({
 });
 
 export async function main() {
-  const password = await bcrypt.hash("Admin@12345", 12);
+  const email = process.env.SEED_ADMIN_EMAIL || "admin@saloonneo.com";
+  const rawPassword = process.env.SEED_ADMIN_PASSWORD || "Admin@12345";
+  const password = await bcrypt.hash(rawPassword, 12);
 
   const userData: Prisma.UserCreateInput[] = [
     {
-      email: "admin@saloonneo.com",
+      email,
       password,
       firstName: "System",
       lastName: "Admin",
@@ -44,8 +46,8 @@ export async function main() {
   }
 
   console.log("✅ Admin user created successfully");
-  console.log("📧 Email: admin@saloonneo.com");
-  console.log("🔑 Password: Admin@12345");
+  console.log(`📧 Email: ${email}`);
+  console.log(`🔑 Password: ${rawPassword}`);
 }
 
 main()

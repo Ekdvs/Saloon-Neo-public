@@ -1,0 +1,28 @@
+export const CHART_OF_ACCOUNTS = {
+  ASSETS: {
+    CASH: "1000",
+    BANK: "1100",
+    STAFF_ADVANCES: "1200",
+  },
+  LIABILITIES: {
+    ACCOUNTS_PAYABLE: "2100",
+    EPF_ETF_PAYABLE: "2200",
+    PAYROLL_TAX_PAYABLE: "2300",
+  },
+  EQUITY: {
+    OWNER_EQUITY: "3000",
+  },
+  REVENUE: {
+    SERVICE_INCOME: "4000",
+    PRODUCT_SALES: "4100",
+  },
+  EXPENSES: {
+    SALARIES: "5000",
+    EPF_ETF_EMPLOYER: "5100",
+    GENERAL_EXPENSE: "5200",
+    RENT: "5300",
+    UTILITIES: "5400",
+    SUPPLIES: "5500",
+    MARKETING: "5600",
+  },
+};

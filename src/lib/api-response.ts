@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-export const successResponse = async <T>(
+export const successResponse = <T>(
   message: string,
   data: T,
   status = 200,
@@ -16,7 +16,7 @@ export const successResponse = async <T>(
   );
 }
 
-export const errorResponse = async(
+export const errorResponse = (
   message: string,
   error?: unknown,
   status = 400,

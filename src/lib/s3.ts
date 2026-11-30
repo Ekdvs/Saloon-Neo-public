@@ -12,15 +12,17 @@ import { randomUUID } from "crypto";
 
 import { MIME_EXTENSIONS, type MediaKind } from "@/lib/product-media";
 
-const REGION = process.env.AWS_REGION || "eu-north-1";
-const BUCKET = process.env.AWS_S3_BUCKET;
+import { env } from "@/lib/env";
 
-if (!BUCKET) {
-  throw new Error("AWS_S3_BUCKET environment variable is missing");
-}
+const REGION = env.S3_REGION;
+const BUCKET = env.S3_BUCKET_NAME;
 
 const s3 = new S3Client({
   region: REGION,
+  credentials: {
+    accessKeyId: env.S3_ACCESS_KEY_ID,
+    secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+  },
 });
 
 const UPLOAD_EXPIRES_SECONDS = 600;
