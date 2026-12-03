@@ -1,65 +1,25 @@
-import { NextRequest } from "next/server";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
+import { NextRequest } from "next/server";
 
-import { RegisterInput, registerSchema } from "@/lib/validations/auth.validation";
-import {
-  successResponse,
-  errorResponse,
-} from "@/lib/api-response";
-
+import { registerSchema } from "@/lib/validations/auth.validation";
+import { successResponse } from "@/lib/api-response";
 import prisma from "@/lib/prisma";
+import { route } from "@/lib/http/handler";
 
 const BCRYPT_ROUNDS = 12;
-
-// Verification link validity
 const VERIFICATION_TOKEN_TTL = 15 * 60 * 1000; // 15 minutes
 
-export const POST = async(request: NextRequest) => {
-  try {
-
-    let body:RegisterInput;
-
-    try {
-      body = await request.json();
-    } catch {
-      return errorResponse(
-        "Invalid request body",
-        null,
-        400,
-      );
-    }
-
-    //validate the body using zod
-    const validation = registerSchema.safeParse(body);
-
-    if (!validation.success) {
-      return errorResponse(
-        "Validation failed",
-        validation.error.flatten().fieldErrors,
-        422,
-      );
-    }
-
-    const {
-      firstName,
-      lastName,
-      email,
-      phone,
-      password,
-    } = validation.data;
+export const POST = route(
+  {
+    body: registerSchema,
+  },
+  async (request: NextRequest, { body }) => {
+    const { firstName, lastName, email, phone, password } = body;
 
     const normalizedEmail = email.trim().toLowerCase();
-
-    const normalizedPhone =
-      phone && phone.trim().length > 0
-        ? phone.trim()
-        : null;
-
-    const normalizedLastName =
-      lastName && lastName.trim().length > 0
-        ? lastName.trim()
-        : null;
+    const normalizedPhone = phone && phone.trim().length > 0 ? phone.trim() : null;
+    const normalizedLastName = lastName && lastName.trim().length > 0 ? lastName.trim() : null;
 
     const existingUser = await prisma.user.findUnique({
       where: {
@@ -72,7 +32,6 @@ export const POST = async(request: NextRequest) => {
     });
 
     if (existingUser) {
-
       return successResponse(
         "If this email can be registered, a verification email will be sent.",
         null,
@@ -107,7 +66,6 @@ export const POST = async(request: NextRequest) => {
     const verificationToken =
       crypto.randomBytes(32).toString("hex");
 
-
     const verificationTokenHash =
       crypto
         .createHash("sha256")
@@ -124,16 +82,12 @@ export const POST = async(request: NextRequest) => {
           data: {
             email: normalizedEmail,
             password: passwordHash,
-
             firstName: firstName.trim(),
             lastName: normalizedLastName,
             phone: normalizedPhone,
-
-
             role: "CUSTOMER",
             status: "INACTIVE",
             privileges: [],
-
             emailVerified: false,
           },
           select: {
@@ -157,38 +111,10 @@ export const POST = async(request: NextRequest) => {
       },
     );
 
-    // --------------------------------------------------
-    // 9. Send verification email
-    // --------------------------------------------------
-
-    /*
-     * IMPORTANT:
-     *
-     * Do not log verificationToken.
-     *
-     * Send this through your email service:
-     *
-     * https://your-domain.com/api/auth/verify-email?token=...
-     *
-     * Prefer sending the email through a background job/queue
-     * rather than delaying the HTTP response.
-     */
-
     const verificationUrl =
       `${process.env.NEXT_PUBLIC_APP_URL}` +
       `/verify-email?token=${verificationToken}`;
 
-    /*
-     * TODO:
-     *
-     * await sendVerificationEmail({
-     *   email: user.email,
-     *   firstName: user.firstName,
-     *   verificationUrl,
-     * });
-     */
-
-    // Prevent accidental unused-variable removal
     void verificationUrl;
 
     return successResponse(
@@ -204,13 +130,5 @@ export const POST = async(request: NextRequest) => {
       },
       201,
     );
-  } catch (error) {
-    console.error("REGISTER_ERROR:", error);
-
-    return errorResponse(
-      "Unable to complete registration",
-      null,
-      500,
-    );
-  }
-}
+  },
+);

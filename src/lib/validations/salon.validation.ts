@@ -58,6 +58,19 @@ export const createOrderSchema = z.object({
 });
 export const orderStatusSchema = z.object({ deliveryStatus: deliveryStatusEnum });
 
+// ── Payments ──
+export const payhereInitSchema = z.object({
+  // The Payment row to pay for. Exactly one of orderId / appointmentId is set.
+  orderId: id.optional(),
+  appointmentId: id.optional(),
+  items: z.string().trim().min(1).max(200).default("Salon payment"),
+});
+export const payAppointmentSchema = z.object({
+  // Card -> PayHere init is a separate call; this endpoint records cash/bank.
+  method: z.enum(["CASH", "BANK_TRANSFER"]),
+  referenceNo: optionalText(120),
+});
+
 // ── Appointments ──
 export const appointmentStatusEnum = z.enum(["PENDING", "CONFIRMED", "COMPLETED", "CANCELLED", "NO_SHOW"]);
 export const appointmentListQuery = paginationSchema.extend({
@@ -74,6 +87,8 @@ export const createAppointmentSchema = z.object({
     .min(1, "At least one service is required")
     .max(10),
   note: optionalText(500),
+  // How the customer intends to pay. Card payments are completed later via PayHere.
+  paymentMethod: z.enum(["CASH", "BANK_TRANSFER", "CREDIT_CARD", "DEBIT_CARD"]).default("CASH"),
 });
 export const appointmentStatusSchema = z.object({ status: appointmentStatusEnum });
 
