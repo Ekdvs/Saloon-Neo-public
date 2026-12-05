@@ -9,11 +9,107 @@ import { isElevated } from "@/lib/permissions";
 import type { RequestUser } from "@/lib/type/requestUser";
 import * as v from "@/lib/validations/salon.validation";
 
+type CheckoutLine = {
+  productId: string;
+  productName: string;
+  quantity: number;
+  price: Prisma.Decimal;
+  compareAtPrice: Prisma.Decimal | null;
+};
+
+type CheckoutDetails = {
+  userId: string;
+  lines: CheckoutLine[];
+  input: {
+    customerName: string;
+    addressLine1: string;
+    addressLine2?: string;
+    city: string;
+    postalCode: string;
+    phoneNumber: string;
+    paymentMethod: string;
+    note?: string;
+  };
+};
 const orderInclude = {
   orderItems: true,
   payments: true,
   totalAdjustments: true,
 } satisfies Prisma.OrderInclude;
+
+const createOrderFromLines = async (
+  tx: Prisma.TransactionClient,
+  { userId, lines, input }: CheckoutDetails,
+) => {
+  if (lines.length === 0) {
+    throw new ServiceError("No products selected", 400);
+  }
+
+  let total = new Prisma.Decimal(0);
+
+  for (const line of lines) {
+    const claimed = await tx.product.updateMany({
+      where: {
+        id: line.productId,
+        status: "ACTIVE",
+        stock: { gte: line.quantity },
+      },
+      data: {
+        stock: { decrement: line.quantity },
+      },
+    });
+
+    if (claimed.count !== 1) {
+      throw new ServiceError(
+        `Insufficient stock for "${line.productName}"`,
+        409,
+      );
+    }
+
+    await tx.product.updateMany({
+      where: {
+        id: line.productId,
+        stock: 0,
+        status: "ACTIVE",
+      },
+      data: { status: "INACTIVE" },
+    });
+
+    total = total.add(line.price.mul(line.quantity));
+  }
+
+  return tx.order.create({
+    data: {
+      orderNo: makeNo("ORD"),
+      placedByUserId: userId,
+      totalAmount: total,
+      note: input.note,
+
+      customerName: input.customerName,
+      addressLine1: input.addressLine1,
+      addressLine2: input.addressLine2,
+      city: input.city,
+      postalCode: input.postalCode,
+      phoneNumber: input.phoneNumber,
+
+      deliveryStatus: "PENDING",
+
+      orderItems: {
+        create: lines,
+      },
+
+      payments: {
+        create: {
+          paidAmount: total,
+          paymentMethod: input.paymentMethod as any,
+          paymentStatus: "PENDING",
+          paidByUserId: userId,
+        },
+      },
+    },
+    select: { id: true },
+  });
+};
 
 // Turns the customer's cart into an order. Stock is claimed atomically per line,
 // so two checkouts can never sell the same unit twice.
@@ -74,6 +170,13 @@ export const checkout = async (
         totalAmount: total,
         note: input.note,
         orderItems: { create: lines },
+        customerName: input.customerName,
+        addressLine1: input.addressLine1,
+        addressLine2: input.addressLine2,
+        city: input.city,
+        postalCode: input.postalCode,
+        phoneNumber: input.phoneNumber,
+        deliveryStatus: "PENDING",
         payments: {
           create: {
             paidAmount: total,
@@ -154,5 +257,57 @@ export const updateDeliveryStatus = async (id: string, next: DeliveryStatus) => 
       data: { deliveryStatus: next },
       include: orderInclude,
     });
+  });
+};
+
+export const directCheckout = async (
+  userId: string,
+  input: z.output<typeof v.directCheckoutSchema>,
+) => {
+  const orderId = await prisma.$transaction(async (tx) => {
+    const productIds = input.items.map((item) => item.productId);
+
+    // Prevent duplicate product entries.
+    if (new Set(productIds).size !== productIds.length) {
+      throw new ServiceError("Duplicate products are not allowed", 400);
+    }
+
+    const products = await tx.product.findMany({
+      where: {
+        id: { in: productIds },
+        status: "ACTIVE",
+      },
+    });
+
+    if (products.length !== input.items.length) {
+      throw new ServiceError("One or more products are unavailable", 409);
+    }
+
+    const productMap = new Map(products.map((p) => [p.id, p]));
+
+    const lines: CheckoutLine[] = input.items.map((item) => {
+      const product = productMap.get(item.productId)!;
+
+      return {
+        productId: product.id,
+        productName: product.name,
+        quantity: item.quantity,
+        price: product.price,
+        compareAtPrice: product.compareAtPrice,
+      };
+    });
+
+    const order = await createOrderFromLines(tx, {
+      userId,
+      lines,
+      input,
+    });
+
+    return order.id;
+  });
+
+  return prisma.order.findUniqueOrThrow({
+    where: { id: orderId },
+    include: orderInclude,
   });
 };

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { paginationSchema } from "@/lib/validations/pagination.validation";
+import { PaymentMethod } from "@/generated/prisma/enums";
 
 const id = z.uuid({ message: "Invalid ID" });
 const money = z.number({ message: "Must be a number" }).min(0).max(1_000_000);
@@ -46,6 +47,14 @@ export const cartAddSchema = z.object({
 export const cartUpdateSchema = z.object({
   quantity: z.number().int().min(0).max(100),
 });
+//phoneschema
+export const sriLankanPhoneSchema = z
+  .string()
+  .trim()
+  .regex(
+    /^(?:07\d{8}|\+947\d{8})$/,
+    "Enter a valid Sri Lankan phone number (07******** or +947********)",
+  );
 
 // ── Orders ──
 export const deliveryStatusEnum = z.enum(["PENDING", "SHIPPED", "DELIVERED", "CANCELLED"]);
@@ -54,9 +63,57 @@ export const orderListQuery = paginationSchema.extend({
 });
 export const createOrderSchema = z.object({
   note: optionalText(500),
-  paymentMethod: z.enum(["CREDIT_CARD", "DEBIT_CARD", "BANK_TRANSFER", "CASH_ON_DELIVERY"]).default("CASH_ON_DELIVERY"),
+
+  paymentMethod: z
+    .enum([
+      "CREDIT_CARD",
+      "DEBIT_CARD",
+      "BANK_TRANSFER",
+      "CASH_ON_DELIVERY",
+    ])
+    .default("CASH_ON_DELIVERY"),
+
+  customerName: z.string().trim().min(1).max(150),
+
+  addressLine1: z.string().trim().min(1).max(200),
+
+  addressLine2: optionalText(200),
+
+  city: z.string().trim().min(1).max(100),
+
+  postalCode: z.string().trim().min(1).max(20),
+
+  phoneNumber: sriLankanPhoneSchema,
 });
 export const orderStatusSchema = z.object({ deliveryStatus: deliveryStatusEnum });
+
+export const directCheckoutSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        quantity: z.number().int().min(1).max(100),
+      }),
+    )
+    .min(1)
+    .max(50),
+
+  customerName: z.string().trim().min(2).max(150),
+
+  addressLine1: z.string().trim().min(1).max(200),
+
+  addressLine2: z.string().trim().max(200).optional(),
+
+  city: z.string().trim().min(1).max(100),
+
+  postalCode: z.string().trim().min(1).max(20),
+
+  phoneNumber: sriLankanPhoneSchema,
+
+  paymentMethod: z.nativeEnum(PaymentMethod),
+
+  note: z.string().trim().max(500).optional(),
+});
 
 // ── Payments ──
 export const payhereInitSchema = z.object({

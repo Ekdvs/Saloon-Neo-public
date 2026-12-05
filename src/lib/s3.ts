@@ -14,14 +14,14 @@ import { MIME_EXTENSIONS, type MediaKind } from "@/lib/product-media";
 
 import { env } from "@/lib/env";
 
-const REGION = env.S3_REGION;
-const BUCKET = env.S3_BUCKET_NAME;
+const REGION = env.AWS_REGION;
+const BUCKET = env.AWS_S3_BUCKET;
 
 const s3 = new S3Client({
   region: REGION,
   credentials: {
-    accessKeyId: env.S3_ACCESS_KEY_ID,
-    secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+    accessKeyId: env.AWS_ACCESS_KEY_ID,
+    secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
   },
 });
 

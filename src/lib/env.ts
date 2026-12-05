@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 const envSchema = z.object({
-  DATABASE_URL: z.string().url(),
+  /*DATABASE_URL: z.string().url(),
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_REFRESH_SECRET: z.string().min(32),
   DATA_ENCRYPTION_KEY: z.string().length(64), // 64 hex chars for AES-256
@@ -24,7 +24,7 @@ const envSchema = z.object({
   EMAIL_REPLY_TO: z.string().optional(),
   BUSINESS_TIMEZONE: z.string().default("Asia/Colombo"),
   SEED_ADMIN_EMAIL: z.string().email(),
-  SEED_ADMIN_PASSWORD: z.string().min(8),
+  SEED_ADMIN_PASSWORD: z.string().min(8),*/
 });
 
 export const env = envSchema.parse(process.env);
