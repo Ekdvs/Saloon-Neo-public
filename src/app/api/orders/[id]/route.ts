@@ -11,10 +11,16 @@ export const GET = async (request: NextRequest, { params }: Ctx) => {
   try {
     const guard = await requireUser(request);
     if (!guard.ok) return guard.response;
+
     const { id } = await params;
-    const bad = await invalidId(id);
-    if (bad) return bad;
-    return successResponse("Order fetched successfully", await orders.getOrder(guard.user, id));
+
+    if (!id?.trim()) {
+      return invalidId(id);
+    }
+
+    const order = await orders.getOrder(guard.user, id);
+
+    return successResponse("Order fetched successfully", order);
   } catch (error) {
     return toErrorResponse(error, "GET /api/orders/[id]");
   }

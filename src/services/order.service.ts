@@ -214,11 +214,23 @@ export const listOrders = async (user: RequestUser, q: z.output<typeof v.orderLi
   return { items, pagination: pageMeta(q.page, q.limit, total) };
 };
 
-export const getOrder = async (user: RequestUser, id: string) => {
-  const order = await prisma.order.findUnique({ where: { id }, include: orderInclude });
+export const getOrder = async (
+  user: RequestUser,
+  identifier: string,
+) => {
+  const isOrderNo = identifier.toUpperCase().startsWith("ORD-");
+
+  const order = await prisma.order.findUnique({
+    where: isOrderNo
+      ? { orderNo: identifier }
+      : { id: identifier },
+    include: orderInclude,
+  });
+
   if (!order || (!isElevated(user) && order.placedByUserId !== user.id)) {
     throw new ServiceError("Order not found", 404);
   }
+
   return order;
 };
 
@@ -311,3 +323,4 @@ export const directCheckout = async (
     include: orderInclude,
   });
 };
+
