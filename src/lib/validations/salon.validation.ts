@@ -37,7 +37,26 @@ export const createVariantSchema = z.object({
   estimatedDuration: z.number().int().min(5).max(600),
   status: activeInactive.default("ACTIVE"),
 });
+
 export const updateVariantSchema = createVariantSchema.partial();
+
+export const serviceMediaPresignSchema = z.object({
+  contentType: z.string().trim().min(1),
+  size: z.number().int().positive(),
+});
+
+export const serviceMediaAttachSchema = z.object({
+  variantId: z.string().uuid().optional(), // omit = service-level media
+  keys: z
+    .array(z.string().regex(/^services\//, "Invalid media key"))
+    .min(1)
+    .max(10),
+});
+
+export const serviceMediaReorderSchema = z.object({
+  variantId: z.string().uuid().optional(),
+  ids: z.array(z.string().uuid()).min(1).max(10), // media ids in the new order
+});
 
 // ── Cart ──
 export const cartAddSchema = z.object({

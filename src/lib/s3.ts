@@ -1,4 +1,3 @@
-
 import {
   S3Client,
   PutObjectCommand,
@@ -6,12 +5,10 @@ import {
   DeleteObjectCommand,
   HeadObjectCommand,
 } from "@aws-sdk/client-s3";
-
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { randomUUID } from "crypto";
 
-import { MIME_EXTENSIONS, type MediaKind } from "@/lib/product-media";
-
+import { MIME_EXTENSIONS, MEDIA_KEY_REGEX, type MediaFolder, type MediaKind } from "@/lib/product-media";
 import { env } from "@/lib/env";
 
 const REGION = env.AWS_REGION;
@@ -40,89 +37,40 @@ export interface PresignedDownload {
   expiresIn: number;
 }
 
-/**
- * Validate S3 object keys before accessing them.
- * Only allow files inside products/.
- */
-export function isValidMediaKey(key: string): boolean {
-  return /^products\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|gif|avif|mp4|webm|mov)$/i.test(
-    key,
-  );
+/** Only keys inside products/ or services/ (or one of them if `folder` is given). */
+export function isValidMediaKey(key: string, folder?: MediaFolder): boolean {
+  if (!MEDIA_KEY_REGEX.test(key)) return false;
+  return folder ? key.startsWith(`${folder}/`) : true;
 }
 
-/**
- * Generate a presigned URL for uploading a product image/video.
- */
 export async function createPresignedUpload(
   contentType: string,
+  folder: MediaFolder = "products",
 ): Promise<PresignedUpload> {
   const info = MIME_EXTENSIONS[contentType];
+  if (!info) throw new Error(`Unsupported content type: ${contentType}`);
 
-  if (!info) {
-    throw new Error(`Unsupported content type: ${contentType}`);
-  }
+  const key = `${folder}/${randomUUID()}.${info.ext}`;
+  const command = new PutObjectCommand({ Bucket: BUCKET, Key: key, ContentType: contentType });
+  const uploadUrl = await getSignedUrl(s3, command, { expiresIn: UPLOAD_EXPIRES_SECONDS });
 
-  const key = `products/${randomUUID()}.${info.ext}`;
-
-  const command = new PutObjectCommand({
-    Bucket: BUCKET,
-    Key: key,
-    ContentType: contentType,
-  });
-
-  const uploadUrl = await getSignedUrl(s3, command, {
-    expiresIn: UPLOAD_EXPIRES_SECONDS,
-  });
-
-  return {
-    uploadUrl,
-    key,
-    type: info.type,
-    contentType,
-  };
+  return { uploadUrl, key, type: info.type, contentType };
 }
 
-/**
- * Generate a temporary URL for viewing private product media.
- */
-export async function createPresignedDownload(
-  key: string,
-): Promise<PresignedDownload> {
-  if (!isValidMediaKey(key)) {
-    throw new Error("Invalid product media key");
-  }
+export async function createPresignedDownload(key: string): Promise<PresignedDownload> {
+  if (!isValidMediaKey(key)) throw new Error("Invalid media key");
 
-  const command = new GetObjectCommand({
-    Bucket: BUCKET,
-    Key: key,
-  });
+  const command = new GetObjectCommand({ Bucket: BUCKET, Key: key });
+  const url = await getSignedUrl(s3, command, { expiresIn: DOWNLOAD_EXPIRES_SECONDS });
 
-  const url = await getSignedUrl(s3, command, {
-    expiresIn: DOWNLOAD_EXPIRES_SECONDS,
-  });
-
-  return {
-    url,
-    expiresIn: DOWNLOAD_EXPIRES_SECONDS,
-  };
+  return { url, expiresIn: DOWNLOAD_EXPIRES_SECONDS };
 }
 
-/**
- * Check whether an uploaded media object exists.
- */
 export async function headMedia(key: string) {
-  if (!isValidMediaKey(key)) {
-    return null;
-  }
+  if (!isValidMediaKey(key)) return null;
 
   try {
-    const response = await s3.send(
-      new HeadObjectCommand({
-        Bucket: BUCKET,
-        Key: key,
-      }),
-    );
-
+    const response = await s3.send(new HeadObjectCommand({ Bucket: BUCKET, Key: key }));
     return {
       size: response.ContentLength ?? 0,
       contentType: response.ContentType ?? "",
@@ -133,29 +81,12 @@ export async function headMedia(key: string) {
   }
 }
 
-/**
- * Delete one product media object.
- */
 export async function deleteFromS3(key: string) {
-  if (!isValidMediaKey(key)) {
-    throw new Error("Invalid product media key");
-  }
-
-  await s3.send(
-    new DeleteObjectCommand({
-      Bucket: BUCKET,
-      Key: key,
-    }),
-  );
+  if (!isValidMediaKey(key)) throw new Error("Invalid media key");
+  await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
 }
 
-/**
- * Delete multiple product media objects.
- */
 export async function deleteManyFromS3(keys: string[]) {
   if (keys.length === 0) return;
-
-  await Promise.allSettled(
-    keys.map((key) => deleteFromS3(key)),
-  );
+  await Promise.allSettled(keys.map((key) => deleteFromS3(key)));
 }

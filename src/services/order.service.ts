@@ -1,6 +1,6 @@
 import type { z } from "zod";
 
-import { Prisma, type DeliveryStatus } from "@/generated/prisma/client";
+import { PaymentMethod, Prisma, type DeliveryStatus } from "@/generated/prisma/client";
 import prisma from "@/lib/prisma";
 import { ServiceError } from "@/lib/service-error";
 import { makeNo } from "@/lib/ids";
@@ -101,7 +101,7 @@ const createOrderFromLines = async (
       payments: {
         create: {
           paidAmount: total,
-          paymentMethod: input.paymentMethod as any,
+          paymentMethod: input.paymentMethod as PaymentMethod,
           paymentStatus: "PENDING",
           paidByUserId: userId,
         },

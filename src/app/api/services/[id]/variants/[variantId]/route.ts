@@ -18,6 +18,7 @@ export const PUT = async (request: NextRequest, { params }: Ctx) => {
     if (!body.ok) return body.response;
     return successResponse("Variant updated successfully", await catalog.updateVariant(id, variantId, body.data));
   } catch (error) {
+    console.error(error);
     return toErrorResponse(error, "PUT variant");
   }
 };

@@ -16,6 +16,7 @@ export const POST = async (request: NextRequest, { params }: { params: Promise<{
     if (!body.ok) return body.response;
     return successResponse("Variant created successfully", await catalog.createVariant(id, body.data), 201);
   } catch (error) {
+    console.log(error);
     return toErrorResponse(error, "POST /api/services/[id]/variants");
   }
 };
