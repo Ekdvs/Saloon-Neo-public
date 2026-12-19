@@ -21,7 +21,8 @@ export const GET = async (request: NextRequest) => {
 
 export const POST = async (request: NextRequest) => {
   try {
-    const guard = await requirePrivilege(request, "service:create");
+    const guard = await requirePrivilege(request, "service:create4444444444");
+    console.log("guard", guard);
     if (!guard.ok) return guard.response;
     const body = await parseBody(request, v.createServiceSchema);
     if (!body.ok) return body.response;
