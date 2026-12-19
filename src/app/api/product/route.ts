@@ -25,6 +25,7 @@ import {
   getMediaTypeFromKey,
   getSizeLimit,
 } from "@/lib/product-media";
+import { withMetrics } from "@/lib/with-metrics";
 
 export const runtime = "nodejs";
 
@@ -158,166 +159,166 @@ const resolveMediaUrl = async (storedUrl: string) => {
 //
 // Create a product using uploaded S3 media keys.
 // ---------------------------------------------------------------
-export const POST = async (request: NextRequest) => {
-  let keysToCleanup: string[] = [];
-  let committed = false;
+export const POST = withMetrics("/api/product", async (request: NextRequest) => {
+          let keysToCleanup: string[] = [];
+          let committed = false;
 
-  try {
-    const { authorized, response } = await isPrivileged(
-      request,
-      ["product:create"],
-    );
+          try {
+            const { authorized, response } = await isPrivileged(
+              request,
+              ["product:create"],
+            );
 
-    if (!authorized) {
-      return response ?? errorResponse("Forbidden", null, 403);
-    }
+            if (!authorized) {
+              return response ?? errorResponse("Forbidden", null, 403);
+            }
 
-    let body: unknown;
+            let body: unknown;
 
-    try {
-      body = await request.json();
-    } catch {
-      return errorResponse("Invalid JSON body", null, 400);
-    }
+            try {
+              body = await request.json();
+            } catch {
+              return errorResponse("Invalid JSON body", null, 400);
+            }
 
-    // Collect uploaded keys for cleanup if creation fails.
-    keysToCleanup = extractKeys(body);
+            // Collect uploaded keys for cleanup if creation fails.
+            keysToCleanup = extractKeys(body);
 
-    const validation = createProductSchema.safeParse(body);
+            const validation = createProductSchema.safeParse(body);
 
-    if (!validation.success) {
-      console.error(
-        "Validation failed for product creation:",
-        validation.error,
-      );
+            if (!validation.success) {
+              console.error(
+                "Validation failed for product creation:",
+                validation.error,
+              );
 
-      return errorResponse(
-        "Validation failed",
-        validation.error.flatten().fieldErrors,
-        422,
-      );
-    }
+              return errorResponse(
+                "Validation failed",
+                validation.error.flatten().fieldErrors,
+                422,
+              );
+            }
 
-    const { media, ...productData } = validation.data;
+            const { media, ...productData } = validation.data;
 
-    // Check duplicate media keys.
-    const keys = media.map((item) => item.key);
+            // Check duplicate media keys.
+            const keys = media.map((item) => item.key);
 
-    if (new Set(keys).size !== keys.length) {
-      return errorResponse(
-        "Duplicate media files are not allowed",
-        null,
-        400,
-      );
-    }
+            if (new Set(keys).size !== keys.length) {
+              return errorResponse(
+                "Duplicate media files are not allowed",
+                null,
+                400,
+              );
+            }
 
-    // Verify uploaded files exist in S3.
-    const verifiedMedia: {
-      key: string;
-      type: "IMAGE" | "VIDEO";
-    }[] = [];
+            // Verify uploaded files exist in S3.
+            const verifiedMedia: {
+              key: string;
+              type: "IMAGE" | "VIDEO";
+            }[] = [];
 
-    for (const key of keys) {
-      const type = getMediaTypeFromKey(key);
+            for (const key of keys) {
+              const type = getMediaTypeFromKey(key);
 
-      const head = await headMedia(key);
+              const head = await headMedia(key);
 
-      if (!type || !head) {
-        return errorResponse(
-          "One or more media files were not uploaded correctly",
-          null,
-          400,
-        );
-      }
+              if (!type || !head) {
+                return errorResponse(
+                  "One or more media files were not uploaded correctly",
+                  null,
+                  400,
+                );
+              }
 
-      if (head.size > getSizeLimit(type)) {
-        return errorResponse(
-          "A media file exceeds the size limit",
-          null,
-          400,
-        );
-      }
+              if (head.size > getSizeLimit(type)) {
+                return errorResponse(
+                  "A media file exceeds the size limit",
+                  null,
+                  400,
+                );
+              }
 
-      verifiedMedia.push({
-        key,
-        type,
-      });
-    }
+              verifiedMedia.push({
+                key,
+                type,
+              });
+            }
 
-    // Check duplicate SKU.
-    const existing = await prisma.product.findUnique({
-      where: {
-        sku: productData.sku,
-      },
-      select: {
-        id: true,
-      },
-    });
+            // Check duplicate SKU.
+            const existing = await prisma.product.findUnique({
+              where: {
+                sku: productData.sku,
+              },
+              select: {
+                id: true,
+              },
+            });
 
-    if (existing) {
-      return errorResponse(
-        "Product with the same SKU already exists",
-        {
-          sku: ["SKU already exists"],
-        },
-        409,
-      );
-    }
+            if (existing) {
+              return errorResponse(
+                "Product with the same SKU already exists",
+                {
+                  sku: ["SKU already exists"],
+                },
+                409,
+              );
+            }
 
-    // Create product and save S3 object keys in database.
-    const newProduct = await prisma.product.create({
-      data: {
-        ...productData,
-        media: {
-          create: verifiedMedia.map((item, index) => ({
-            url: item.key,
-            type: item.type,
-            sortOrder: index,
-          })),
-        },
-      },
-      include: {
-        media: {
-          orderBy: {
-            sortOrder: "asc",
-          },
-        },
-      },
-    });
+            // Create product and save S3 object keys in database.
+            const newProduct = await prisma.product.create({
+              data: {
+                ...productData,
+                media: {
+                  create: verifiedMedia.map((item, index) => ({
+                    url: item.key,
+                    type: item.type,
+                    sortOrder: index,
+                  })),
+                },
+              },
+              include: {
+                media: {
+                  orderBy: {
+                    sortOrder: "asc",
+                  },
+                },
+              },
+            });
 
-    committed = true;
+            committed = true;
 
-    return successResponse(
-      "Product created successfully",
-      newProduct,
-      201,
-    );
-  } catch (error) {
-    console.error("Error in POST /api/product:", error);
+            return successResponse(
+              "Product created successfully",
+              newProduct,
+              201,
+            );
+          } catch (error) {
+            console.error("Error in POST /api/product:", error);
 
-    // Handle Prisma unique constraint errors.
-    if ((error as { code?: string })?.code === "P2002") {
-      return errorResponse(
-        "Product with the same SKU already exists",
-        {
-          sku: ["SKU already exists"],
-        },
-        409,
-      );
-    }
+            // Handle Prisma unique constraint errors.
+            if ((error as { code?: string })?.code === "P2002") {
+              return errorResponse(
+                "Product with the same SKU already exists",
+                {
+                  sku: ["SKU already exists"],
+                },
+                409,
+              );
+            }
 
-    return errorResponse(
-      "An unexpected error occurred",
-      null,
-      500,
-    );
-  } finally {
-    // Clean up uploaded files if creation did not succeed.
-    if (!committed) {
-      await deleteManyFromS3(keysToCleanup);
-    }
-  }
-};
+            return errorResponse(
+              "An unexpected error occurred",
+              null,
+              500,
+            );
+          } finally {
+            // Clean up uploaded files if creation did not succeed.
+            if (!committed) {
+              await deleteManyFromS3(keysToCleanup);
+            }
+          }
+        });
 
 // ---------------------------------------------------------------
 // GET /api/product
@@ -330,121 +331,121 @@ export const POST = async (request: NextRequest) => {
 // External media:
 //   Returns original HTTP/HTTPS URLs.
 // ---------------------------------------------------------------
-export const GET = async (request: NextRequest) => {
-  try {
-    // Authorization.
-    const { authorized, response } = await isPrivileged(
-      request,
-      ["product:read"],
-    );
+export const GET = withMetrics("/api/product", async (request: NextRequest) => {
+          try {
+            // Authorization.
+            const { authorized, response } = await isPrivileged(
+              request,
+              ["product:read"],
+            );
 
-    if (!authorized) {
-      return response ?? errorResponse("Forbidden", null, 403);
-    }
+            if (!authorized) {
+              return response ?? errorResponse("Forbidden", null, 403);
+            }
 
-    // Validate pagination.
-    const searchParams = Object.fromEntries(
-      request.nextUrl.searchParams.entries(),
-    );
+            // Validate pagination.
+            const searchParams = Object.fromEntries(
+              request.nextUrl.searchParams.entries(),
+            );
 
-    const result = paginationSchema.safeParse(searchParams);
+            const result = paginationSchema.safeParse(searchParams);
 
-    if (!result.success) {
-      return errorResponse(
-        "Pagination validation failed",
-        result.error.flatten().fieldErrors,
-        422,
-      );
-    }
+            if (!result.success) {
+              return errorResponse(
+                "Pagination validation failed",
+                result.error.flatten().fieldErrors,
+                422,
+              );
+            }
 
-    const { page, limit } = result.data;
+            const { page, limit } = result.data;
 
-    const skip = (page - 1) * limit;
+            const skip = (page - 1) * limit;
 
-    // Exclude deleted products.
-    const where = {
-      status: {
-        not: "DELETED" as const,
-      },
-    };
-
-    // Fetch products and total count.
-    const [products, totalProducts] = await Promise.all([
-      prisma.product.findMany({
-        skip,
-        take: limit,
-        where,
-        include: {
-          media: {
-            orderBy: {
-              sortOrder: "asc",
-            },
-          },
-        },
-        orderBy: {
-          createdAt: "desc",
-        },
-      }),
-
-      prisma.product.count({
-        where,
-      }),
-    ]);
-
-    const totalPages = Math.ceil(totalProducts / limit);
-
-    // Validate requested page.
-    if (page > totalPages && totalProducts > 0) {
-      return errorResponse(
-        "Page number exceeds total pages",
-        null,
-        400,
-      );
-    }
-
-    // Generate browser-accessible URLs for all product media.
-    const productsWithMedia = await Promise.all(
-      products.map(async (product) => {
-        const mediaWithUrls = await Promise.all(
-          product.media.map(async (item) => {
-            const resolvedMedia = await resolveMediaUrl(item.url);
-
-            return {
-              ...item,
-              ...resolvedMedia,
+            // Exclude deleted products.
+            const where = {
+              status: {
+                not: "DELETED" as const,
+              },
             };
-          }),
-        );
 
-        return {
-          ...product,
-          media: mediaWithUrls,
-        };
-      }),
-    );
+            // Fetch products and total count.
+            const [products, totalProducts] = await Promise.all([
+              prisma.product.findMany({
+                skip,
+                take: limit,
+                where,
+                include: {
+                  media: {
+                    orderBy: {
+                      sortOrder: "asc",
+                    },
+                  },
+                },
+                orderBy: {
+                  createdAt: "desc",
+                },
+              }),
 
-    // Return products and pagination.
-    return successResponse(
-      "Products fetched successfully",
-      {
-        products: productsWithMedia,
-        pagination: {
-          currentPage: page,
-          pageSize: limit,
-          totalPages,
-          totalProducts,
-          hasNextPage: page < totalPages,
-          hasPreviousPage: page > 1,
-        },
-      },
-    );
-  } catch (error) {
-    console.error("Error in GET /api/product:", error);
+              prisma.product.count({
+                where,
+              }),
+            ]);
 
-    return errorResponse(
-      "An unexpected error occurred",
-      null,
-      500,
-    );
-  }
-};
+            const totalPages = Math.ceil(totalProducts / limit);
+
+            // Validate requested page.
+            if (page > totalPages && totalProducts > 0) {
+              return errorResponse(
+                "Page number exceeds total pages",
+                null,
+                400,
+              );
+            }
+
+            // Generate browser-accessible URLs for all product media.
+            const productsWithMedia = await Promise.all(
+              products.map(async (product) => {
+                const mediaWithUrls = await Promise.all(
+                  product.media.map(async (item) => {
+                    const resolvedMedia = await resolveMediaUrl(item.url);
+
+                    return {
+                      ...item,
+                      ...resolvedMedia,
+                    };
+                  }),
+                );
+
+                return {
+                  ...product,
+                  media: mediaWithUrls,
+                };
+              }),
+            );
+
+            // Return products and pagination.
+            return successResponse(
+              "Products fetched successfully",
+              {
+                products: productsWithMedia,
+                pagination: {
+                  currentPage: page,
+                  pageSize: limit,
+                  totalPages,
+                  totalProducts,
+                  hasNextPage: page < totalPages,
+                  hasPreviousPage: page > 1,
+                },
+              },
+            );
+          } catch (error) {
+            console.error("Error in GET /api/product:", error);
+
+            return errorResponse(
+              "An unexpected error occurred",
+              null,
+              500,
+            );
+          }
+        });
