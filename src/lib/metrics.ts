@@ -40,16 +40,30 @@ const build = (): MetricsStore => {
     registers: [registry],
   });
 
-  const dbUp = new Gauge({
-    name: "salon_db_up",
-    help: "1 if the last database check succeeded, else 0",
-    registers: [registry],
-  });
-
+  // dbLatency must be declared BEFORE dbUp because dbUp's collect() uses it
   const dbLatency = new Gauge({
     name: "salon_db_check_duration_seconds",
     help: "Duration of the last database check",
     registers: [registry],
+  });
+
+  // FIX: previously nothing ever set this gauge, so it exported 0 (= "DOWN").
+  // Now it pings the DB on every scrape.
+  const dbUp = new Gauge({
+    name: "salon_db_up",
+    help: "1 if the last database check succeeded, else 0",
+    registers: [registry],
+    async collect() {
+      const start = process.hrtime.bigint();
+      try {
+        await prisma.$queryRaw`SELECT 1`;
+        this.set(1);
+      } catch (error) {
+        console.error("METRIC_COLLECT_ERROR salon_db_up:", error);
+        this.set(0);
+      }
+      dbLatency.set(Number(process.hrtime.bigint() - start) / 1e9);
+    },
   });
 
   // ── Business gauges: read from the DB on every scrape ──

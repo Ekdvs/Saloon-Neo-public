@@ -26,7 +26,10 @@ export const GET = async (request: NextRequest, { params }: Ctx) => {
   }
 };
 
-export const PATCH = async (request: NextRequest, { params }: Ctx) => {
+export const PATCH = 
+
+
+async (request: NextRequest, { params }: Ctx) => {
   try {
     const guard = await requirePrivilege(request, "order:manage");
     if (!guard.ok) return guard.response;
